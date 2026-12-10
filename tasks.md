@@ -149,16 +149,16 @@ Wave 3  T3.3b (MAN One), T3.3c + T3.3d (MAN Two), T2.4c + T2.4d (MAN WIN)
 
 ## MAN Two — live progress tracker (Linux x64)
 
-**Owner:** MAN Two · **Branch:** `man-two/wave0` (based on `ng` @ `dca4ef0`) · **Last update:** 2026-12-10 · **Wave 0:** 6/11 done
+**Owner:** MAN Two · **Branch:** `man-two/wave0` (based on `ng` @ `dca4ef0`) · **Last update:** 2026-12-10 · **Wave 0:** 6/11 · **Wave 2:** T2.2a/b/c done, T2.3a Linux half green (T2.3b unblocked for MAN One)
 
-**Pushed 2026-12-10** — all MAN Two work is on GitHub under `Anuvab765` (this box has no `gh`
+**Pushed 2026-12-10 (T2.2a/b/c added)** — all MAN Two work is on GitHub under `Anuvab765` (this box has no `gh`
 binary and no stored credentials, the pushes were done with a one-off PAT):
 
 | Repo (all `Anuvab765`) | Branches | Commits |
 | --- | --- | --- |
 | `mcpelauncher-mankind` (superproject) | `man-two/wave0` | `968c3c5` → `c4221ce` (7 commits) |
 | `libc-shim` | `man-two/t1.7a-pthread-sigmask` (T1.7a + T1.5c), `man-two/t1.5a-inplace-mutex`, `man-two/t1.3a-zero-alloc-rewrite` | `ee1f28a`, `f60c4eb`, `5705a5e`, `94a9b33` |
-| `mcpelauncher-client` | `man-two/t1.6b-looper-poll`, `man-two/t1.6c-audio-adaptive-sleep` | `1a0834a`, `ca4c903` |
+| `mcpelauncher-client` | `man-two/t1.6b-looper-poll`, `man-two/t1.6c-audio-adaptive-sleep`, `man-two/t2.2a-eglswapinterval`, `man-two/t2.2b-swappy-refresh`, `man-two/t2.2c-eglswap-lockfree` | `1a0834a`, `ca4c903`, `a30add5`, `828ea40`, `660b09f` — the three T2.2 commits are stacked (each touches `fake_egl.cpp`, so the branches chain: T2.2c → T2.2a → T2.2b) |
 
 Note for MAN One / the repo owner: `Anuvab765/mcpelauncher-mankind` is a fork of
 `Tushar04-Master/mcpelauncher-mankind` (which is the fork used by `.gitmodules`), and the two
@@ -189,7 +189,7 @@ first push attempt — delete it if you want a single copy.
 | T2.2a | `eglSwapInterval` → `setSwapInterval` | S | [x] | `mcpelauncher-client` @ `a30add5` |  | `fake_egl.cpp:128`: the game's request is applied to the window and `Settings::vsync` is updated with it, so `Settings::vsync` is the single source of truth for vsync — the ImGui "Use VSync" menu item (`imgui_ui.cpp:412/731`) reads and writes the same flag, and a call before the context exists still sets the flag so `ImGuiUIInit` applies it. Both backends implement `setSwapInterval` (`GameWindow` declares it pure virtual), so no `game-window` change was needed. Verified: both builds green + `bench/sdl3-linux-validation.md` |
 | T2.2b | `SwappyGL_getRefreshPeriodNanos` from SDL3 | S | [x] | `mcpelauncher-client` @ `828ea40` |  | The hooks now report SDL3's display metadata (`display_refresh.h`): `getRefreshPeriodNanos`, `getSupportedRefreshPeriodsNS` (dedup list, returns the count) and `getSwapIntervalNS` return real values, `setSwapIntervalNS` is connected and converts the nanoseconds to a frame count through `eglSwapInterval`. 60 Hz fallback without a display (SDL not initialized / headless). Verified: `bench/tests/run-display-refresh-test.sh` 14 checks (this box is display-less, so the fallback path is what runs) |
 | T2.2c | `eglSwapBuffers` lock-free zero-mod path | S | [x] | `mcpelauncher-client` @ `660b09f` |  | `eglSwapBuffers` took the `try_lock` on every swap of every frame even with no mod registered — now an atomic "a callback exists" flag gates the lock (release on registration, acquire on read, so the flag is published only after the vector is complete). The zero-mod path reads one atomic bool and takes no lock; callback semantics are unchanged. Verified: `bench/tests/run-swap-callbacks-test.sh` 14 checks, including 1000 dispatches with no callback never touching the lock. The dispatch itself is in `fake_egl.h` so it is testable without a window or the game |
-| T2.3a (Linux half) | Validate `GAMEWINDOW_SYSTEM=SDL3` on Linux | L | [ ] | `game-window`, client | — | queued after Wave 0 |
+| T2.3a (Linux half) | Validate `GAMEWINDOW_SYSTEM=SDL3` on Linux | L | [x] | `game-window`, client |  | `bench/sdl3-linux-validation.md`: SDL3 configures, builds (473/473) and runs green next to the default EGLUT build; windowing, input, gamepad (`gamecontrollerdb.txt` with the platform-tag filter), audio (`USE_SDL3_AUDIO`), resize and text input are all wired (`window_sdl3.cpp`, `window_manager_sdl3.cpp`). Runtime-only items need a display/GPU/the game: HiDPI scaling, IME text input, a real gamepad, and the T2.2 frame-pacing measurement. One environment finding for MAN ONE/MAN WIN: a *fresh* build dir needs `-DCMAKE_EXE_LINKER_FLAGS=-fsanitize=undefined …` or the client fails to link against UBSan-instrumented `ext/curl`. Conclusion: Linux half passes at everything checkable without the game — T2.3b (MAN One) is unblocked from the Linux side |
 
 ### MAN Two environment notes (2026-12-09)
 
