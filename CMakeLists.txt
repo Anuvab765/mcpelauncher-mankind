@@ -2,7 +2,24 @@ cmake_minimum_required(VERSION 3.0...4.0)
 
 enable_language(C CXX ASM)
 
-set(CMAKE_CXX_STANDARD 17)
+# T3.1a (MAN Two) — the project standard is C++20 now.  The root, libjnivm and
+# mcpelauncher-core are MAN Two's; the client and libc-shim fallout is MAN
+# One's, so those two are pinned back to 17 just before they are added, right
+# where the rest of the submodules come in further down.  Drop the pin when MAN
+# One's fallout is fixed.
+set(CMAKE_CXX_STANDARD 20)
+set(MANKIND_CXX_STANDARD_LEGACY 17)
+
+# C++20 makes CMake scan the sources for modules, which needs the
+# clang-scan-deps binary.  This project uses no modules, and a toolchain
+# without the scanner (zig's C++ driver here) cannot build the tree at all
+# when the scan is on, so keep it off unless the binary is actually there.
+if(NOT DEFINED CMAKE_CXX_SCAN_FOR_MODULES AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    find_program(MANKIND_CLANG_SCAN_DEPS clang-scan-deps)
+    if(NOT MANKIND_CLANG_SCAN_DEPS)
+        set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+    endif()
+endif()
 
 set(IS_64BIT FALSE)
 if(CMAKE_SIZEOF_VOID_P EQUAL 8)
@@ -199,7 +216,11 @@ if (BUILD_CLIENT)
     add_subdirectory(arg-parser)
 
     add_subdirectory(mcpelauncher-linker)
+    # T3.1a: libc-shim's C++20 fallout is MAN One's; keep it at the previous
+    # standard until that lands, then drop this pin.
+    set(CMAKE_CXX_STANDARD ${MANKIND_CXX_STANDARD_LEGACY})
     add_subdirectory(libc-shim)
+    set(CMAKE_CXX_STANDARD 20)
     # MSA is only required with the client
     add_subdirectory(simple-ipc)
     add_subdirectory(daemon-utils/client)
@@ -223,7 +244,11 @@ if (BUILD_CLIENT)
     set(JNIVM_ENABLE_RETURN_NON_ZERO ON CACHE BOOL "" FORCE)
     set(JNIVM_FAKE_JNI_MINECRAFT_LINUX_COMPAT ON CACHE BOOL "" FORCE)
     add_subdirectory(libjnivm)
+    # T3.1a: the client's C++20 fallout is MAN One's; keep it at the previous
+    # standard until that lands, then drop this pin.
+    set(CMAKE_CXX_STANDARD ${MANKIND_CXX_STANDARD_LEGACY})
     add_subdirectory(mcpelauncher-client)
+    set(CMAKE_CXX_STANDARD 20)
     if (APPLE)
         # The patched GLFW dlopens libEGL.dylib by leaf name. Match upstream's
         # app-bundle rpath so it resolves from the development Frameworks dir.
