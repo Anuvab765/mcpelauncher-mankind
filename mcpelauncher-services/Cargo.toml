@@ -10,13 +10,8 @@ license = "Apache-2.0"
 crate-type = ["staticlib", "cdylib"]
 path = "src/lib.rs"
 
-# A Rust panic must never unwind across the C ABI: the process would abort with
-# a confusing message from the game's stack.  abort is what the launcher
-# already does for C++ exceptions on that boundary.
-[profile.release]
-panic = "abort"
-[profile.dev]
-panic = "abort"
+# The workspace-wide panic = "abort" (a Rust panic must never unwind across
+# the C ABI) is set in the root Cargo.toml - a profile in a member is ignored.
 
 # cbindgen runs in build.rs and writes the header for the C++ side into
 # OUT_DIR, so nothing has to be installed globally and the header always

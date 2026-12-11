@@ -250,21 +250,18 @@ if (BUILD_CLIENT)
     add_subdirectory(mcpelauncher-client)
     set(CMAKE_CXX_STANDARD 20)
 
-    # T3.3a (MAN Two) — build the Rust service layer (mcpelauncher-services) and
-    # link it into the client through its cbindgen C ABI.  MAN One adds its crate
-    # (T3.3b) and MAN WIN the Windows targets on top; neither edits this block.
+    # T3.3a/T3.3c (MAN Two) — build the Rust crates of the workspace and link
+    # them into the client through their cbindgen C ABIs.  MAN One adds its crate
+    # (T3.3b) by appending to MANKIND_RUST_CRATES below, and MAN WIN the Windows
+    # targets; neither edits this block.
     #
-    # The workspace is at the repo root; cbindgen generates the C header at build
-    # time (see mcpelauncher-services/build.rs), so the header always matches the
-    # staticlib that is linked.  Artifacts go to the build directory, nothing is
-    # committed and nothing has to be installed globally.
-    #
-    # Toolchain requirements, per platform (documented for packagers):
-    #   macOS arm64/x64 : rustup target add aarch64-apple-darwin / x86_64-apple-darwin
-    #   Linux arm64/x64 : rustup target add aarch64-unknown-linux-gnu / x86_64-unknown-linux-gnu
-    #   Linux armhf     : rustup target add armv7-unknown-linux-gnueabihf
-    #   Windows (MAN WIN's share): rustup target add x86_64-pc-windows-msvc / aarch64-pc-windows-msvc
-    option(MANKIND_RUST_SERVICES "Build the mcpelauncher-services Rust crate and link it into the client" ON)
+    # Each entry is the crate directory name (the .a is <crate with - → _>.a, the
+    # cbindgen header <crate with - → _>.h - cargo's naming for both).
+    set(MANKIND_RUST_CRATES
+            mcpelauncher-services
+            mcpelauncher-assets
+    )
+    option(MANKIND_RUST_SERVICES "Build the Rust service layer and link it into the client" ON)
     if(MANKIND_RUST_SERVICES)
         find_program(CARGO_EXECUTABLE cargo)
         if(NOT CARGO_EXECUTABLE)
@@ -290,28 +287,33 @@ if (BUILD_CLIENT)
                 message(WARNING "no Rust target triple is known for ${CMAKE_SYSTEM_NAME}/${CMAKE_SYSTEM_PROCESSOR}, the Rust service layer is skipped")
             else()
                 set(MANKIND_RUST_CARGO_TARGET_DIR ${CMAKE_BINARY_DIR}/rust)
-                set(MANKIND_RUST_WORKSPACE ${CMAKE_CURRENT_SOURCE_DIR}/mcpelauncher-services)
-                set(MANKIND_RUST_LIB ${MANKIND_RUST_CARGO_TARGET_DIR}/${MANKIND_RUST_TARGET_TRIPLE}/release/libmcpelauncher_services.a)
                 set(MANKIND_RUST_HEADER_DIR ${MANKIND_RUST_CARGO_TARGET_DIR}/include)
                 file(MAKE_DIRECTORY ${MANKIND_RUST_HEADER_DIR})
-                add_custom_command(
-                        OUTPUT ${MANKIND_RUST_LIB} ${MANKIND_RUST_HEADER_DIR}/mcpelauncher_services.h
-                        COMMAND ${CMAKE_COMMAND} -E env CARGO_TARGET_DIR=${MANKIND_RUST_CARGO_TARGET_DIR}
-                        ${CARGO_EXECUTABLE} build --release --manifest-path ${MANKIND_RUST_WORKSPACE}/Cargo.toml
-                        --target ${MANKIND_RUST_TARGET_TRIPLE}
-                        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
-                        COMMENT "Building mcpelauncher-services (${MANKIND_RUST_TARGET_TRIPLE})"
-                        VERBATIM)
-                add_custom_target(mankind_rust_services DEPENDS ${MANKIND_RUST_LIB} ${MANKIND_RUST_HEADER_DIR}/mcpelauncher_services.h)
-                # The subsystem is not required, so the wrapper library links to nothing new, and
-                # the generated header is available for tests under that target.
-                set_target_properties(mankind_rust_services PROPERTIES EXCLUDE_FROM_ALL FALSE)
-                # Plain signature, like the submodule's own
-                # target_link_libraries calls for this target - CMake rejects a mix
-                # of the two signatures on one target.
-                target_link_libraries(mcpelauncher-client ${MANKIND_RUST_LIB})
-                target_include_directories(mcpelauncher-client PRIVATE ${MANKIND_RUST_HEADER_DIR})
-                add_dependencies(mcpelauncher-client mankind_rust_services)
+                # Toolchain requirements, per platform (documented for packagers):
+                #   macOS arm64/x64 : rustup target add aarch64-apple-darwin / x86_64-apple-darwin
+                #   Linux arm64/x64 : rustup target add aarch64-unknown-linux-gnu / x86_64-unknown-linux-gnu
+                #   Linux armhf     : rustup target add armv7-unknown-linux-gnueabihf
+                #   Windows (MAN WIN's share): rustup target add x86_64-pc-windows-msvc / aarch64-pc-windows-msvc
+                foreach(MANKIND_RUST_CRATE ${MANKIND_RUST_CRATES})
+                    string(REPLACE "-" "_" MANKIND_RUST_LIB_NAME ${MANKIND_RUST_CRATE})
+                    set(MANKIND_RUST_LIB ${MANKIND_RUST_CARGO_TARGET_DIR}/${MANKIND_RUST_TARGET_TRIPLE}/release/lib${MANKIND_RUST_LIB_NAME}.a)
+                    set(MANKIND_RUST_HEADER ${MANKIND_RUST_HEADER_DIR}/${MANKIND_RUST_LIB_NAME}.h)
+                    add_custom_command(
+                            OUTPUT ${MANKIND_RUST_LIB} ${MANKIND_RUST_HEADER}
+                            COMMAND ${CMAKE_COMMAND} -E env CARGO_TARGET_DIR=${MANKIND_RUST_CARGO_TARGET_DIR}
+                            ${CARGO_EXECUTABLE} build --release --manifest-path ${CMAKE_CURRENT_SOURCE_DIR}/${MANKIND_RUST_CRATE}/Cargo.toml
+                            --target ${MANKIND_RUST_TARGET_TRIPLE}
+                            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+                            COMMENT "Building ${MANKIND_RUST_CRATE} (${MANKIND_RUST_TARGET_TRIPLE})"
+                            VERBATIM)
+                    add_custom_target(mankind_rust_${MANKIND_RUST_LIB_NAME} DEPENDS ${MANKIND_RUST_LIB} ${MANKIND_RUST_HEADER})
+                    # Plain signature, like the submodule's own
+                    # target_link_libraries calls for this target - CMake rejects a mix
+                    # of the two signatures on one target.
+                    target_link_libraries(mcpelauncher-client ${MANKIND_RUST_LIB})
+                    target_include_directories(mcpelauncher-client PRIVATE ${MANKIND_RUST_HEADER_DIR})
+                    add_dependencies(mcpelauncher-client mankind_rust_${MANKIND_RUST_LIB_NAME})
+                endforeach()
             endif()
         endif()
     endif()
