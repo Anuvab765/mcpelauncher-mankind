@@ -41,7 +41,7 @@ Inline `Owner:` tags on every open task are authoritative; this section is the f
 | T2.3a (mac half) | Validate `GAMEWINDOW_SYSTEM=SDL3` on macOS | L | `game-window`, client | Windowing, input, gamepad, audio, DPI/resize, text input |
 | T2.3b | Flip the default to SDL3, deprecate EGLUT/GLFW | M | `game-window/BuildSettings.cmake`, root `CMakeLists.txt` | **Only after** MAN Two's Linux SDL3 pass |
 | T3.1a (client part) | C++20 fallout — client + libc-shim | L | `mcpelauncher-client`, `libc-shim` | Root standard bump owned by MAN Two |
-| T3.1b (client part) | `string_view`/`span`/flat maps in the client | L | `jni_support.cpp` (+ others) | |
+| T3.1b (core part) | Hot-path modernization in `libjnivm` / core | L | [x] | `libjnivm` @ `08ce6bf` |  | MAN Two's share. JNI class lookup: `vm->classes` (the map every `FindClass` answers with) used `std::unordered_map<std::string, ...>`, which builds a temporary `std::string` for the `const char*` key the game passes — one heap allocation per class lookup of the game. It now uses a transparent hash and comparator (`jnivm/string_hash.h`), so the lookup allocates nothing. Measured with `bench/tests/run-jnivm-classlookup-bench.sh` (C++20 build): the old map type 42.19 ns per lookup with 1 allocation per lookup (100,000 allocations in 500,000 lookups) → **27.67 ns and 0 allocations (~34% faster)**; the real `vm.classes` lookup also measures 0 allocations. Noted, not touched: the full FindClass path still allocates 5 times per call (654 ns) — the local-frame push of the returned object with `EnableJNIVMGC` on, which is a separate cost. The client files of this task (`core_patches.cpp`, `fake_egl.cpp`, `jni_support.cpp` symbol tables) are MAN One's |
 | T3.2a | `epoll-shim` rewrite (kqueue backend) | L | `epoll-shim` | **macOS-only module** per `AGENTS.md` |
 | T3.3b | Rust service layer: Xbox/MSA auth + HTTP/WS | XL | new crate + `mcpelauncher-client` (`lib_http_client*`) | tokio/reqwest/rustls; client-side integration is MAN One's |
 
@@ -149,7 +149,7 @@ Wave 3  T3.3b (MAN One), T3.3c + T3.3d (MAN Two), T2.4c + T2.4d (MAN WIN)
 
 ## MAN Two — live progress tracker (Linux x64)
 
-**Owner:** MAN Two · **Branch:** `man-two/wave0` (based on `ng` @ `dca4ef0`) · **Last update:** 2026-12-11 · **Wave 0:** 6/11 · **Wave 2:** T2.2a/b/c done, T2.3a Linux half green (T2.3b unblocked for MAN One) · **Wave 3:** T3.1a (MAN Two's share), T3.1c, T3.2c done
+**Owner:** MAN Two · **Branch:** `man-two/wave0` (based on `ng` @ `dca4ef0`) · **Last update:** 2026-12-11 · **Wave 0:** 6/11 · **Wave 2:** T2.2a/b/c done, T2.3a Linux half green (T2.3b unblocked for MAN One) · **Wave 3:** T3.1a (MAN Two's share), T3.1b (libjnivm), T3.1c, T3.2c done
 
 **Pushed 2026-12-10 (T2.2a/b/c added)** — all MAN Two work is on GitHub under `Anuvab765` (this box has no `gh`
 binary and no stored credentials, the pushes were done with a one-off PAT):
