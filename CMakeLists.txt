@@ -249,6 +249,72 @@ if (BUILD_CLIENT)
     set(CMAKE_CXX_STANDARD ${MANKIND_CXX_STANDARD_LEGACY})
     add_subdirectory(mcpelauncher-client)
     set(CMAKE_CXX_STANDARD 20)
+
+    # T3.3a (MAN Two) — build the Rust service layer (mcpelauncher-services) and
+    # link it into the client through its cbindgen C ABI.  MAN One adds its crate
+    # (T3.3b) and MAN WIN the Windows targets on top; neither edits this block.
+    #
+    # The workspace is at the repo root; cbindgen generates the C header at build
+    # time (see mcpelauncher-services/build.rs), so the header always matches the
+    # staticlib that is linked.  Artifacts go to the build directory, nothing is
+    # committed and nothing has to be installed globally.
+    #
+    # Toolchain requirements, per platform (documented for packagers):
+    #   macOS arm64/x64 : rustup target add aarch64-apple-darwin / x86_64-apple-darwin
+    #   Linux arm64/x64 : rustup target add aarch64-unknown-linux-gnu / x86_64-unknown-linux-gnu
+    #   Linux armhf     : rustup target add armv7-unknown-linux-gnueabihf
+    #   Windows (MAN WIN's share): rustup target add x86_64-pc-windows-msvc / aarch64-pc-windows-msvc
+    option(MANKIND_RUST_SERVICES "Build the mcpelauncher-services Rust crate and link it into the client" ON)
+    if(MANKIND_RUST_SERVICES)
+        find_program(CARGO_EXECUTABLE cargo)
+        if(NOT CARGO_EXECUTABLE)
+            message(WARNING "MANKIND_RUST_SERVICES is ON but cargo was not found, the Rust service layer is skipped - configure with -DMANKIND_RUST_SERVICES=OFF to silence this")
+        else()
+            set(MANKIND_RUST_TARGET_TRIPLE "")
+            if(APPLE)
+                if(CMAKE_OSX_ARCHITECTURES MATCHES "arm64")
+                    set(MANKIND_RUST_TARGET_TRIPLE "aarch64-apple-darwin")
+                elseif(CMAKE_OSX_ARCHITECTURES MATCHES "x86_64")
+                    set(MANKIND_RUST_TARGET_TRIPLE "x86_64-apple-darwin")
+                endif()
+            elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+                if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+                    set(MANKIND_RUST_TARGET_TRIPLE "aarch64-unknown-linux-gnu")
+                elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^arm" AND NOT IS_64BIT)
+                    set(MANKIND_RUST_TARGET_TRIPLE "armv7-unknown-linux-gnueabihf")
+                elseif(IS_64BIT)
+                    set(MANKIND_RUST_TARGET_TRIPLE "x86_64-unknown-linux-gnu")
+                endif()
+            endif()
+            if(MANKIND_RUST_TARGET_TRIPLE STREQUAL "")
+                message(WARNING "no Rust target triple is known for ${CMAKE_SYSTEM_NAME}/${CMAKE_SYSTEM_PROCESSOR}, the Rust service layer is skipped")
+            else()
+                set(MANKIND_RUST_CARGO_TARGET_DIR ${CMAKE_BINARY_DIR}/rust)
+                set(MANKIND_RUST_WORKSPACE ${CMAKE_CURRENT_SOURCE_DIR}/mcpelauncher-services)
+                set(MANKIND_RUST_LIB ${MANKIND_RUST_CARGO_TARGET_DIR}/${MANKIND_RUST_TARGET_TRIPLE}/release/libmcpelauncher_services.a)
+                set(MANKIND_RUST_HEADER_DIR ${MANKIND_RUST_CARGO_TARGET_DIR}/include)
+                file(MAKE_DIRECTORY ${MANKIND_RUST_HEADER_DIR})
+                add_custom_command(
+                        OUTPUT ${MANKIND_RUST_LIB} ${MANKIND_RUST_HEADER_DIR}/mcpelauncher_services.h
+                        COMMAND ${CMAKE_COMMAND} -E env CARGO_TARGET_DIR=${MANKIND_RUST_CARGO_TARGET_DIR}
+                        ${CARGO_EXECUTABLE} build --release --manifest-path ${MANKIND_RUST_WORKSPACE}/Cargo.toml
+                        --target ${MANKIND_RUST_TARGET_TRIPLE}
+                        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+                        COMMENT "Building mcpelauncher-services (${MANKIND_RUST_TARGET_TRIPLE})"
+                        VERBATIM)
+                add_custom_target(mankind_rust_services DEPENDS ${MANKIND_RUST_LIB} ${MANKIND_RUST_HEADER_DIR}/mcpelauncher_services.h)
+                # The subsystem is not required, so the wrapper library links to nothing new, and
+                # the generated header is available for tests under that target.
+                set_target_properties(mankind_rust_services PROPERTIES EXCLUDE_FROM_ALL FALSE)
+                # Plain signature, like the submodule's own
+                # target_link_libraries calls for this target - CMake rejects a mix
+                # of the two signatures on one target.
+                target_link_libraries(mcpelauncher-client ${MANKIND_RUST_LIB})
+                target_include_directories(mcpelauncher-client PRIVATE ${MANKIND_RUST_HEADER_DIR})
+                add_dependencies(mcpelauncher-client mankind_rust_services)
+            endif()
+        endif()
+    endif()
     if (APPLE)
         # The patched GLFW dlopens libEGL.dylib by leaf name. Match upstream's
         # app-bundle rpath so it resolves from the development Frameworks dir.
