@@ -33,6 +33,73 @@ elseif(BUILD_X86)
     endif()
 endif()
 
+# T3.1c (Linux half, MAN Two) — Clang + ThinLTO and an x86-64-v2 baseline.
+# MAN One owns the macOS half.  This extends T1.1c's LTO flag: ThinLTO when the
+# compiler is clang (or -flto with gcc), and -march=x86-64-v2 when the target is
+# a 64-bit x86 Linux build.  x86-64-v2 needs a Nehalem / Bulldozer (or newer)
+# CPU — older x86-64 chips would hit SIGILL, so packagers for such machines
+# configure with -DMANKIND_LTO=OFF.
+# A flag is appended only once, so re-running the configure cannot duplicate it.
+option(MANKIND_LTO "Build with ThinLTO and an x86-64-v2 baseline where the compiler and the target support it" ON)
+if(MANKIND_LTO)
+    set(MANKIND_LTO_FLAGS "")
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        set(MANKIND_LTO_FLAGS "-flto=thin")
+    elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU")
+        set(MANKIND_LTO_FLAGS "-flto")
+    endif()
+    if(NOT MANKIND_LTO_FLAGS STREQUAL "")
+        foreach(flag ${MANKIND_LTO_FLAGS})
+            string(FIND "${CMAKE_C_FLAGS}" "${flag}" pos_c)
+            if(pos_c EQUAL -1)
+                set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} ${flag}")
+            endif()
+            string(FIND "${CMAKE_CXX_FLAGS}" "${flag}" pos_cxx)
+            if(pos_cxx EQUAL -1)
+                set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${flag}")
+            endif()
+            string(FIND "${CMAKE_EXE_LINKER_FLAGS}" "${flag}" pos_exe)
+            if(pos_exe EQUAL -1)
+                set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} ${flag}")
+            endif()
+            string(FIND "${CMAKE_SHARED_LINKER_FLAGS}" "${flag}" pos_shared)
+            if(pos_shared EQUAL -1)
+                set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} ${flag}")
+            endif()
+        endforeach()
+    endif()
+    # The baseline ISA only applies to a 64-bit x86 Linux build; never to the
+    # -m32 path above, to arm builds, or to macOS (MAN One's half).
+    if(NOT BUILD_X86 AND NOT IS_ARM_BUILD AND NOT APPLE AND IS_64BIT
+            AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|amd64|AMD64)$")
+        include(CheckCXXCompilerFlag)
+        # The standard spelling of the x86-64-v2 baseline.  Zig spells the same
+        # target with underscores, so try that spelling too when the compiler
+        # rejects the standard one (zig is used as the C/C++ compiler here).
+        set(MANKIND_MARCH_FLAG "")
+        check_cxx_compiler_flag("-march=x86-64-v2" HAVE_MARCH_X86_64_V2)
+        if(HAVE_MARCH_X86_64_V2)
+            set(MANKIND_MARCH_FLAG "-march=x86-64-v2")
+        else()
+            check_cxx_compiler_flag("-march=x86_64_v2" HAVE_MARCH_X86_64_V2_ZIG)
+            if(HAVE_MARCH_X86_64_V2_ZIG)
+                set(MANKIND_MARCH_FLAG "-march=x86_64_v2")
+            endif()
+        endif()
+        if(NOT MANKIND_MARCH_FLAG STREQUAL "")
+            string(FIND "${CMAKE_C_FLAGS}" "${MANKIND_MARCH_FLAG}" pos_c)
+            if(pos_c EQUAL -1)
+                set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} ${MANKIND_MARCH_FLAG}")
+            endif()
+            string(FIND "${CMAKE_CXX_FLAGS}" "${MANKIND_MARCH_FLAG}" pos_cxx)
+            if(pos_cxx EQUAL -1)
+                set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${MANKIND_MARCH_FLAG}")
+            endif()
+            message(STATUS "MANKIND_LTO: ${MANKIND_MARCH_FLAG} baseline enabled")
+        endif()
+    endif()
+endif()
+
 set(DEB_OS_NAME "none" CACHE STRING "Specifies the target OS for building the debs (ubuntu-xenial, ubuntu-bionic, ubuntu-disco)")
 mark_as_advanced(DEB_OS_NAME)
 
