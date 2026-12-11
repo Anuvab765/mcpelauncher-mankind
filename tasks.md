@@ -60,7 +60,7 @@ Inline `Owner:` tags on every open task are authoritative; this section is the f
 | T2.2b | `SwappyGL_getRefreshPeriodNanos` from SDL3 | S | `mcpelauncher-client/src/fake_swappygl.cpp` | Fall back to 60 Hz |
 | T2.2c | `eglSwapBuffers` lock-free zero-mod path | S | `mcpelauncher-client/src/fake_egl.cpp` | Atomic "callbacks registered" flag |
 | T2.3a (Linux half) | Validate SDL3 on Linux | L | `game-window`, client | `epoll-shim`/`osx-elf-header` are macOS-only, so Linux uses native epoll |
-| T3.1a (root + core) | C++20 standard bump (root, `libjnivm`, `mcpelauncher-core`) | L | root `CMakeLists.txt` + submodules | Check the tightest `cmake_minimum_required` first |
+| T3.1a (root + core) | C++20 standard bump (root, `libjnivm`, `mcpelauncher-core`) | L | [x] | root `CMakeLists.txt` + `libjnivm` @ `809cf05` |  | MAN Two's share of the C++20 bump. Root `CMAKE_CXX_STANDARD` 17 → 20, and `libjnivm`'s own `CXX_STANDARD 14` pin (which the root cannot reach) → 20; `mcpelauncher-core` picks the standard up from the root. The client and `libc-shim` fallout is MAN One's, so those two are pinned back to 17 right before their `add_subdirectory` — drop the pins when that lands. One environment catch: C++20 turns on CMake's module scanning, which needs `clang-scan-deps`; a toolchain without it (zig here) cannot build the tree at all, so the scan is now off unless the binary is found — no module is used. Verified: both windowing configs build green (473/473 and 88/88 after the bump; libjnivm and core are at `-std=gnu++20`, client and libc-shim without the flag) and all 169 checks pass on both. **No fallout in MAN Two's modules.** |
 | T3.1b (core part) | Hot-path modernization in `libjnivm` / core | L | `core_patches.cpp`, symbol resolution | |
 | T3.1c (Linux part) | Clang + ThinLTO on Linux | S | root `CMakeLists.txt` | `-march=x86-64-v2`; MAN One does the macOS side |
 | T3.2c | Zig go/no-go evaluation | M | `plan.md` (decision only) | Record the decision before any porting |
@@ -149,7 +149,7 @@ Wave 3  T3.3b (MAN One), T3.3c + T3.3d (MAN Two), T2.4c + T2.4d (MAN WIN)
 
 ## MAN Two — live progress tracker (Linux x64)
 
-**Owner:** MAN Two · **Branch:** `man-two/wave0` (based on `ng` @ `dca4ef0`) · **Last update:** 2026-12-11 · **Wave 0:** 6/11 · **Wave 2:** T2.2a/b/c done, T2.3a Linux half green (T2.3b unblocked for MAN One) · **Wave 3:** T3.1c, T3.2c done
+**Owner:** MAN Two · **Branch:** `man-two/wave0` (based on `ng` @ `dca4ef0`) · **Last update:** 2026-12-11 · **Wave 0:** 6/11 · **Wave 2:** T2.2a/b/c done, T2.3a Linux half green (T2.3b unblocked for MAN One) · **Wave 3:** T3.1a (MAN Two's share), T3.1c, T3.2c done
 
 **Pushed 2026-12-10 (T2.2a/b/c added)** — all MAN Two work is on GitHub under `Anuvab765` (this box has no `gh`
 binary and no stored credentials, the pushes were done with a one-off PAT):
