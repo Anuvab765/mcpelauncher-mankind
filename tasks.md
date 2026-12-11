@@ -64,7 +64,7 @@ Inline `Owner:` tags on every open task are authoritative; this section is the f
 | T3.1b (core part) | Hot-path modernization in `libjnivm` / core | L | `core_patches.cpp`, symbol resolution | |
 | T3.1c (Linux part) | Clang + ThinLTO on Linux | S | root `CMakeLists.txt` | `-march=x86-64-v2`; MAN One does the macOS side |
 | T3.2c | Zig go/no-go evaluation | M | `plan.md` (decision only) | Record the decision before any porting |
-| T3.3a | Scaffold the Cargo workspace + cbindgen + CMake link | L | new crates, root `CMakeLists.txt` | Must build arm64/x64 on both OSes; MAN WIN adds the Windows targets |
+| T3.3a | Scaffold the Cargo workspace + cbindgen + CMake link | L | [x] | root `Cargo.toml` + `mcpelauncher-services/` |  | Workspace root at the repo (MAN Two's per the ownership table; MAN One adds T3.3b's crate, MAN WIN the Windows targets) with crate `mcpelauncher-services`: crate-type staticlib+cdylib, `panic="abort"`, cbindgen as a build dependency so the C header is generated next to the artifacts and always matches the linked staticlib, and the FFI ownership rules documented in `lib.rs` (the plan accepts this layer only with those rules written down). Root CMake option `MANKIND_RUST_SERVICES` (default ON) maps the platform to a Rust target triple (macOS arm64/x64, Linux arm64/x64/armhf), builds into the build directory (nothing in the source tree) and links the staticlib + generated header into `mcpelauncher-client`. Verified: 174 checks across the nine `bench/tests` scripts on the default build, 4 Rust unit tests, and `bench/tests/run-rust-services-abi-test.sh` drives the C ABI from C++ through the generated header; `-DMANKIND_RUST_SERVICES=OFF` builds 470/470 targets with a warning and no Rust artifacts (cargo is not a hard dependency). Rust was installed user-local (rustup 1.100.1 + zig as the C toolchain) — the same pattern as the rest of the toolchain |
 | T3.3c | APK/XAPK extraction + asset pipeline (Rust, rayon/zip) | L | new crate + `FakeAssetManager` | Pairs with MAN One's T1.6a mmap work |
 | T3.3d | Replace `simple-ipc`/`RpcCallbackServer` with async IPC | L | `simple-ipc`, `daemon-utils` | |
 | X.1 | Make `BUILD_UI=ON` work again (Qt6 WebEngine port) | M | `mcpelauncher-webview`, root CMake | Port the webview to Qt6 or pin Qt5; MAN One mac-spot-checks |
@@ -149,7 +149,7 @@ Wave 3  T3.3b (MAN One), T3.3c + T3.3d (MAN Two), T2.4c + T2.4d (MAN WIN)
 
 ## MAN Two — live progress tracker (Linux x64)
 
-**Owner:** MAN Two · **Branch:** `man-two/wave0` (based on `ng` @ `dca4ef0`) · **Last update:** 2026-12-11 · **Wave 0:** 6/11 · **Wave 2:** T2.2a/b/c done, T2.3a Linux half green (T2.3b unblocked for MAN One) · **Wave 3:** T3.1a (MAN Two's share), T3.1b (libjnivm), T3.1c, T3.2c done
+**Owner:** MAN Two · **Branch:** `man-two/wave0` (based on `ng` @ `dca4ef0`) · **Last update:** 2026-12-11 · **Wave 0:** 6/11 · **Wave 2:** T2.2a/b/c done, T2.3a Linux half green (T2.3b unblocked for MAN One) · **Wave 3:** T3.1a/b (MAN Two's share), T3.1c, T3.2c, T3.3a done
 
 **Pushed 2026-12-10 (T2.2a/b/c added)** — all MAN Two work is on GitHub under `Anuvab765` (this box has no `gh`
 binary and no stored credentials, the pushes were done with a one-off PAT):
