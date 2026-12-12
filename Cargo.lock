@@ -300,6 +300,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "mcpelauncher-ipc"
+version = "0.1.0"
+dependencies = [
+ "cbindgen",
+]
+
+[[package]]
 name = "mcpelauncher-services"
 version = "0.1.0"
 dependencies = [

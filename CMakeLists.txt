@@ -260,6 +260,7 @@ if (BUILD_CLIENT)
     set(MANKIND_RUST_CRATES
             mcpelauncher-services
             mcpelauncher-assets
+            mcpelauncher-ipc
     )
     option(MANKIND_RUST_SERVICES "Build the Rust service layer and link it into the client" ON)
     if(MANKIND_RUST_SERVICES)
@@ -298,8 +299,15 @@ if (BUILD_CLIENT)
                     string(REPLACE "-" "_" MANKIND_RUST_LIB_NAME ${MANKIND_RUST_CRATE})
                     set(MANKIND_RUST_LIB ${MANKIND_RUST_CARGO_TARGET_DIR}/${MANKIND_RUST_TARGET_TRIPLE}/release/lib${MANKIND_RUST_LIB_NAME}.a)
                     set(MANKIND_RUST_HEADER ${MANKIND_RUST_HEADER_DIR}/${MANKIND_RUST_LIB_NAME}.h)
+                    # The sources have to be named as dependencies: without them
+                    # ninja has no way to know that editing a Rust file has to
+                    # rebuild the staticlib and the header, and it happily keeps
+                    # the stale ones.
                     add_custom_command(
                             OUTPUT ${MANKIND_RUST_LIB} ${MANKIND_RUST_HEADER}
+                            DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/${MANKIND_RUST_CRATE}/Cargo.toml
+                            ${CMAKE_CURRENT_SOURCE_DIR}/${MANKIND_RUST_CRATE}/src/lib.rs
+                            ${CMAKE_CURRENT_SOURCE_DIR}/${MANKIND_RUST_CRATE}/build.rs
                             COMMAND ${CMAKE_COMMAND} -E env CARGO_TARGET_DIR=${MANKIND_RUST_CARGO_TARGET_DIR}
                             ${CARGO_EXECUTABLE} build --release --manifest-path ${CMAKE_CURRENT_SOURCE_DIR}/${MANKIND_RUST_CRATE}/Cargo.toml
                             --target ${MANKIND_RUST_TARGET_TRIPLE}
