@@ -117,3 +117,27 @@ session and no GPU driver, so even a fully-extracted game cannot open its window
 * This is the same split as T2.3a's validation (`bench/sdl3-linux-validation.md`): build
   and code-level completeness verified here, runtime UX deferred to a machine that can
   run the game.
+---
+
+## 7. The headless display attempt (added 2026-12-16)
+
+After the first version of this document, a headless **X11 session was built** into the
+toolchain to move the "no display" boundary as far as the box allows. What was installed
+and what it buys:
+
+| Piece | Package(s) | Verified |
+| --- | --- | --- |
+| X server | `xorg-server`, `xorg-server-xvfb`, `xorg-server-common`, `libxfont2`, `libfontenc`, `libpciaccess`, `libtirpc`, `rpcsvc-proto`, `libxcvt`, `nettle` 3.10 (`.so.8`) + 4.0 (`.so.9`), `libunwind`, `xkeyboard-config`, `xbitmaps` | ✅ `Xvfb :99 -screen 0 1280x720x24 +extension GLX +render` runs |
+| Display tools | `xorg-xdpyinfo`, `mesa-utils` | ✅ `xdpyinfo` reports 1280x720, 24 planes |
+| Software GL | `mesa`, `llvm`, `llvm-libs`, `spirv-tools`, `lm_sensors`, `libedit`, `ncurses` | ✅ **`eglInitialize` succeeds with EGL 1.5 / Mesa Project** on `:99` (llvmpipe) |
+| launcher behaviour | — | ⚠️ the launcher now gets **much** further: version, CPU detection, then it fails at window creation with `SDL not configured with OpenGL/GLX support` (the SDL build has the GL/GLX headers but the GLX driver does not come up under Xvfb; a direct SDL+GLX/EGL probe crashes, so it is a stack integration issue on this box, not a launcher bug) |
+
+The helper that runs all of it is `.toolchain/xvfb-env.sh` (source it after `env.sh`): it
+starts Xvfb on `:99`, sets `DISPLAY`, `LIBGL_ALWAYS_SOFTWARE=1`, `__EGL_VENDOR_LIBRARY_DIRS`
+(glvnd reads the host `/usr/share/glvnd`, the ICD lives in the sysroot) and `SDL_VIDEODRIVER=x11`.
+
+**Where the boundary now sits:** the launcher runs on a virtual display as far as
+*window creation*; it stops at the GL context. Closing that needs either a GPU/GLX-capable
+environment or a Mesa/Xvfb + SDL EGL integration pass, and even then the *game* metrics
+(§5) still need the licensed `libminecraftpe.so`. So the remaining blocked set is unchanged:
+§5's commands plus "GL context under Xvfb + llvmpipe".
