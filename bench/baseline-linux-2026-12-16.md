@@ -1,0 +1,119 @@
+# Linux x64 baseline (T0.7) — 2026-12-16
+
+Recorded by **MAN Two** on the Linux box (no root, user-local toolchain; see `tasks.md`
+for the environment notes). This is the Linux counterpart of the macOS-style
+`baseline-2026-12-04.md`.
+
+**What this document can and cannot contain.** The launcher runs the *licensed*
+`libminecraftpe.so` from a purchased Bedrock APK and opens a real window. This box has
+**no Bedrock assets** (only the Java `~/.minecraft`) and **no display** (no X11/Wayland)
+and **no GPU**, so every number that requires the game running could not be recorded.
+Those rows are marked `BLOCKED` below, each with the exact command that produces them,
+so the next person on a machine with the game closes them in minutes.
+
+## 1. Build matrix
+
+Two windowing configurations were built and verified; `BUILD_UI` is back on (X.1).
+
+| Configuration | Result | Targets | Binary |
+| --- | --- | --- | --- |
+| `-DBUILD_UI=ON -DGAMEWINDOW_SYSTEM=SDL3` (the UI build) | ✅ 242/242 | 242 | `mcpelauncher-client` 87.5 MB |
+| `-DBUILD_UI=OFF -DGAMEWINDOW_SYSTEM=SDL3` (client-only) | ✅ 473/473 | 473 | 84.8 MB (LTO) |
+| `-DBUILD_UI=OFF` (default windowing = EGLUT) | ✅ 455/455 | 455 | 88.0 MB |
+| `-DBUILD_UI=ON` + Qt6 | ✅ see above | — | `mcpelauncher-webview` 5.4 MB, `mcpelauncher-error` 1.7 MB |
+
+Command:
+
+```sh
+. /run/media/anuvab/EXTRA/.toolchain/env.sh
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_UI=ON -DGAMEWINDOW_SYSTEM=SDL3 \
+      -DCMAKE_EXE_LINKER_FLAGS="$MANKIND_EXE_LINKER_FLAGS" \
+      -DSDL_PIPEWIRE=OFF -DSDL_CAMERA=OFF -DSDL_KMSDRM=OFF
+cmake --build build -j 8
+```
+
+Notes about the two knobs and the linker flag:
+
+* `MANKIND_EXE_LINKER_FLAGS` (`-fsanitize=undefined` + the sysroot rpath) is needed by a
+  fresh build directory because `ext/curl` 8.21 is UBSan-instrumented; the flag was
+  exported by `env.sh`.
+* The three `SDL_*` options are off because the refreshed sysroot reaches the
+  pipewire/drm headers and the pinned SDL 3.1.7-preview cannot compile the pipewire path
+  with clang 22 (clang turned its implicit pointer conversion into an error). None of the
+  three backends is used by the X11/Wayland windowing the launcher runs with.
+* LTO + `-march=x86_64_v2` (T3.1c) are on by default; the binary is ~5% smaller than the
+  non-LTO one (84.8 MB vs 89.4 MB). `-DMANKIND_LTO=OFF` restores the old flags.
+
+## 2. Process-level numbers (measurable without the game)
+
+| Measurement | Value | How |
+| --- | --- | --- |
+| Launcher startup, `--version` (to the point it needs a display) | **16–19 ms** wall | `time` loop, 3 runs |
+| Client binary size (LTO, SDL3 UI build) | **87.5 MB** | `ls -l` |
+| Build tree on disk | 759 MB (`build`), 479 MB (`build-sdl3`) | `du -sh` |
+
+`--version` exits by design on this box (`No available video device`), so the number
+covers process start, argument parsing, settings load and the linker shim bootstrap.
+
+## 3. Hot-path numbers (measured, with the before/after each task produced)
+
+Every row names the bench/test that reproduces it, so the numbers can be re-checked or
+re-measured on another box.
+
+| Path | Task | Before | After | Script |
+| --- | --- | --- | --- | --- |
+| Audio queue wait (100 ms of audio above the limit, 48 kHz stereo) | T1.6c | 91.3 ms CPU (91% of one core) for 100.0 ms wall | **0.3 ms CPU (0%) for 100.3 ms wall — 357× less CPU** | `bench/tests/run-audio-wait-bench.sh` |
+| Looper poll, 8 idle descriptors | T1.6b | 2198 ns per loop iteration, **8 syscalls** | **553 ns, 1 syscall (4.0× faster)** | `bench/tests/run-looper-poll-bench.sh` |
+| `iorewrite` fast path (1000 path calls) | T1.3a | **1000 heap allocations** | **0** | `bench/tests/run-iorewrite-test.sh` |
+| JNI class lookup, map `find(const char*)` | T3.1b | 41.3 ns, **1 allocation per lookup** | **28.1 ns, 0 allocations** | `bench/tests/run-jnivm-classlookup-bench.sh` |
+| Full `FindClass` (localframe push) | — | — | 657 ns, 5 allocations (unchanged; a known separate cost) | same |
+| `pthread_mutex_t` shim lock/unlock | T1.5a | host `pthread_mutex_lock` 27.8 ns | **30.9 ns (parity)** | `bench/tests/run-pthread-mutex-test.sh` |
+| `pthread_once` wait phase (8 waiters) | T1.5c | a full core per waiter | **1.3% of one core (0.003 s CPU / 0.201 s wall)** | `bench/tests/run-pthread-once-test.sh` |
+| `eglSwapBuffers` with no mod | T2.2c | `try_lock` per swap | **one atomic load, no lock** (1000 dispatches: 0 lock attempts) | `bench/tests/run-swap-callbacks-test.sh` |
+| SwappyGL refresh period | T2.2b | 0 (unknown frame duration) | **16.67 ms (60 Hz)** — the display-less fallback, correct here | `bench/tests/run-display-refresh-test.sh` |
+| Checks overall | all | — | **235 C++ checks + 10 Rust tests pass** | `bench/tests/*.sh` |
+
+## 4. Syscall counts (partially measurable)
+
+| Path | Task | Status |
+| --- | --- | --- |
+| Looper poll: one `poll()` per iteration instead of one per descriptor | T1.6b | ✅ measured (4.0× time, N-1 syscalls per iteration) |
+| `pthread_once`: `futex(FUTEX_WAIT)` instead of a `yield()` spin | T1.5c | ✅ by construction (the futex path is `SYS_futex` directly); the `strace -c` count needs the game to trigger a once-init |
+| `strace -c` of the whole launcher with the game running | T0.7 | **BLOCKED** — needs `libminecraftpe.so` |
+
+## 5. The in-game numbers (BLOCKED — what to run, where)
+
+The task's headline metrics. Each line is what the machine with the game and a display
+must produce, so the baseline is comparable to the macOS one.
+
+```sh
+# 1. Startup time and syscall counts, in-game
+LIBGL_ALWAYS_SOFTWARE=0 strace -c -o strace-startup.log \
+    ./build/mcpelauncher-client/mcpelauncher-client --game-dir <apk-extracted-dir>
+#    -> wall time to the menu, and the syscall histogram (T0.7's headline number)
+
+# 2. CPU while idle in the main menu (the T1.6c audio spin and the T1.6b poll loop show here)
+timeout 60 ./build/mcpelauncher-client/mcpelauncher-client --game-dir <dir> &
+PID=$!; sleep 30; pidstat -p $PID 30 1; kill $PID
+
+# 3. Frame pacing with vsync on (T2.2a/b/c acceptance: frame-time variance, 1% lows)
+#    MangoHud / DXVK frame stats, or the game's own F3 graph, 5 min in-world
+
+# 4. Audio: no underruns/dropouts with the pipeline at default buffer size
+aplay -l  # the device the game opens
+```
+
+Why blocked here, concretely: `libminecraftpe.so` is licensed content that only ships in
+a purchased APK; `~/.minecraft` on this box is the Java edition. There is no X11/Wayland
+session and no GPU driver, so even a fully-extracted game cannot open its window.
+
+## 6. Verdict for the Linux half
+
+* Everything that is measurable **without the game** is measured, and every number that
+  changed is attributed to the task that changed it and has a reproducing script.
+* The in-game half (startup `strace -c`, idle CPU, frame pacing, audio underruns) needs a
+  display, a GPU and the licensed APK. The commands to produce them are in §5; nothing in
+  them depends on this box's toolchain.
+* This is the same split as T2.3a's validation (`bench/sdl3-linux-validation.md`): build
+  and code-level completeness verified here, runtime UX deferred to a machine that can
+  run the game.
