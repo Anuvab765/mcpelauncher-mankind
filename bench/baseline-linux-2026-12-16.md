@@ -130,14 +130,43 @@ and what it buys:
 | X server | `xorg-server`, `xorg-server-xvfb`, `xorg-server-common`, `libxfont2`, `libfontenc`, `libpciaccess`, `libtirpc`, `rpcsvc-proto`, `libxcvt`, `nettle` 3.10 (`.so.8`) + 4.0 (`.so.9`), `libunwind`, `xkeyboard-config`, `xbitmaps` | ✅ `Xvfb :99 -screen 0 1280x720x24 +extension GLX +render` runs |
 | Display tools | `xorg-xdpyinfo`, `mesa-utils` | ✅ `xdpyinfo` reports 1280x720, 24 planes |
 | Software GL | `mesa`, `llvm`, `llvm-libs`, `spirv-tools`, `lm_sensors`, `libedit`, `ncurses` | ✅ **`eglInitialize` succeeds with EGL 1.5 / Mesa Project** on `:99` (llvmpipe) |
-| launcher behaviour | — | ⚠️ the launcher now gets **much** further: version, CPU detection, then it fails at window creation with `SDL not configured with OpenGL/GLX support` (the SDL build has the GL/GLX headers but the GLX driver does not come up under Xvfb; a direct SDL+GLX/EGL probe crashes, so it is a stack integration issue on this box, not a launcher bug) |
+| launcher behaviour | — | ✅ **works**: the launcher runs its whole startup on `:99` — GL context, settings, linker, path redirects, host libs — and stops only at `Could not find the game … libminecraftpe.so` (the licensed binary, which is not on this box) |
+| window proof | — | ✅ `xwininfo -root -tree` shows `"mankind-xvfb-hold" 320x200+480+260`, and the same SDL/EGL window reports `GL: llvmpipe (LLVM 23.1.5) | OpenGL ES 3.2 Mesa 26.3.2` |
 
-The helper that runs all of it is `.toolchain/xvfb-env.sh` (source it after `env.sh`): it
-starts Xvfb on `:99`, sets `DISPLAY`, `LIBGL_ALWAYS_SOFTWARE=1`, `__EGL_VENDOR_LIBRARY_DIRS`
-(glvnd reads the host `/usr/share/glvnd`, the ICD lives in the sysroot) and `SDL_VIDEODRIVER=x11`.
+## 7a. The recipe that makes it work (the three non-obvious steps)
 
-**Where the boundary now sits:** the launcher runs on a virtual display as far as
-*window creation*; it stops at the GL context. Closing that needs either a GPU/GLX-capable
-environment or a Mesa/Xvfb + SDL EGL integration pass, and even then the *game* metrics
-(§5) still need the licensed `libminecraftpe.so`. So the remaining blocked set is unchanged:
-§5's commands plus "GL context under Xvfb + llvmpipe".
+It took more than installing packages; the three things a rebuild on another box must
+get right are worth writing down:
+
+1. **SDL must be configured with GLX, and its result must not be cached stale.** The GLX
+   compile check (`HAVE_OPENGL_GLX`) is cached in the *top-level* `build/CMakeCache.txt`;
+   the tree had been configured before Mesa's headers were installed, so the check result
+   stayed "failed" and the build behaved as if GLX did not exist. `rm -rf build` (not just
+   `build/sdl3`) is required after installing Mesa.
+2. **GLX is a dead end under Xvfb here.** Xvfb refuses a 32-bit screen ("Couldn't add
+   screen"), and Mesa's GLX needs a 32-bit RGB visual — `glxinfo` ends with *"couldn't
+   find RGB GLX visual or fbconfig"*. The way out is SDL's EGL route: `SDL_VIDEO_FORCE_EGL=1`
+   (SDL3 falls back to `SDL_EGL_LoadLibrary` instead of GLX), plus `SDL_VIDEO_EGL_PLATFORM=x11`
+   — without the platform hint Mesa's EGL probes Wayland first and segfaults in
+   `wl_proxy_create_wrapper`.
+3. **glvnd does not see the sysroot.** `libEGL.so` finds no vendor without
+   `__EGL_VENDOR_LIBRARY_DIRS=<sysroot>/usr/share/glvnd/egl_vendor.d` (it reads the host
+   `/usr/share/glvnd`), and the runtime chain also needs `LIBGL_ALWAYS_SOFTWARE=1`
+   (llvmpipe: no GPU here) and `LD_LIBRARY_PATH=<sysroot>/usr/lib`.
+
+`.toolchain/xvfb-env.sh` carries all of it (source it after `env.sh`): it starts Xvfb on
+`:99` with `+extension GLX +render`, exports the four variables above, and re-uses the
+launcher's own rpath. With a fresh build tree (see 1.) the full build is green and
+`mcpelauncher-client` runs on the virtual display until it asks for the game.
+
+## 7b. Where the boundary now sits
+
+The launcher **runs on a headless display** through its whole startup: GL context
+(Mesa/llvmpipe/GLES 3.2 over EGL), settings, linker, bionic path redirects, host library
+loads, and then `Could not find the game: lib/x86_64/libminecraftpe.so` — the licensed
+binary. Startup on that path measures **74–78 ms** (3 runs) against the 16–19 ms of §2
+(which stopped before creating a window).
+
+What is missing is unchanged and stays hardware/licence bound: the `libminecraftpe.so`
+itself (§5's commands), and with it every in-game metric. Everything up to that missing
+file is now verified rather than assumed.
