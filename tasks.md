@@ -555,9 +555,9 @@ Vulkan path therefore probably still needs an explicit way to make GLFW load the
       `shim::rewrite_filesystem_access` matches; only heap-allocate on an actual rewrite hit.
       The two-arg variant (`iorewrite.h:35`) and the `org(...)` wrappers at lines 24/35 must keep
       returning valid `const char*` lifetimes — watch dangling views.
+      **Done (MAN Two, 2026-12-10)** — libc-shim @ `94a9b33`; 14 checks, the fast path went from 1000 allocations per 1000 calls to 0.
 - **Acceptance:** T0 `open`/`stat` syscall path shows no heap allocations (Instruments alloc trace
   or `strace`-independent malloc counter); no behavior change for rewritten prefixes.
-      **Done (MAN Two, 2026-12-10)** — libc-shim @ `94a9b33`; 14 checks, the fast path went from 1000 allocations per 1000 calls to 0.
 
 ### T1.4 errno translation hot path (plan §1.2c) — S
 
@@ -584,10 +584,10 @@ Vulkan path therefore probably still needs an explicit way to make GLFW load the
 - [x] **T1.5c (S)** — **Owner: MAN Two (futex) + MAN One (macOS ulock_wait)** — `shim::pthread_once` (`pthreads.cpp:498-512`): replace the
       `std::this_thread::yield()` spin at line 511 with `::pthread_once` semantics or a futex/ulock
       wait (`ulock_wait` on macOS / `futex` on Linux).
+      **Done (MAN Two, 2026-12-09)** — the futex path is in libc-shim @ `f60c4eb` (wait phase 1.3% of one core); the macOS `ulock_wait` half is MAN One’s.
 - **Acceptance:** stress test — world load + 10-min gameplay + world save on both platforms;
   T0 `open`/frame-time unaffected; no deadlocks (watch `THREAD_Mover` interaction in
   `mcpelauncher-client/src/thread_mover.cpp`).
-      **Done (MAN Two, 2026-12-09)** — the futex path is in libc-shim @ `f60c4eb` (wait phase 1.3% of one core); the macOS `ulock_wait` half is MAN One’s.
 
 ### T1.6 Asset loading & event loop (plan §1.4) — M
 
@@ -604,9 +604,9 @@ Vulkan path therefore probably still needs an explicit way to make GLFW load the
 - [x] **T1.6c (M)** — **Owner: MAN Two** — `jni/sdl3audio.cpp:39-50`: replace the `sleep_for(1ns)` spin (lines 40/49) with
       an adaptive sleep or a pull-based SDL3 audio stream callback, matching the pattern in
       `fake_audio.cpp` (~line 113).
+      **Done (MAN Two, 2026-12-11)** — client @ `ca4c903`; 15 checks; the wait costs 300-500x less CPU for the same wall time.
 - **Acceptance:** T0 startup target (>30% with T1.1) and CPU-while-idle-in-menu drops measurably
   (audio thread no longer spins).
-      **Done (MAN Two, 2026-12-11)** — client @ `ca4c903`; 15 checks; the wait costs 300-500x less CPU for the same wall time.
 
 ### T1.7 MC 1.26+ runtime compatibility (new — 2026-12-03) — M
 
@@ -701,9 +701,9 @@ game's own bundled libs (`libHttpClient.Android.so`, `libPlayFabMultiplayer.so`,
       `swapBuffersCallbacksLock`; per plan, guard with an atomic "callbacks registered" flag so the
       zero-mod case takes no lock at all. Note: hooks can be registered at runtime
       (`fake_egl.cpp:160-162`) — flag update must be synchronized with registration.
+      **Done (MAN Two, 2026-12-11)** — client @ `660b09f`; 14 checks, the zero-mod path takes no lock.
 - **Acceptance:** measurable improvement in frame-time variance (1% lows) with vsync on; mods that
   hook swap still work.
-      **Done (MAN Two, 2026-12-11)** — client @ `660b09f`; 14 checks, the zero-mod path takes no lock.
 
 ### T2.3 Standardize windowing on SDL3 (plan §2.3) — L
 
@@ -751,9 +751,9 @@ game's own bundled libs (`libHttpClient.Android.so`, `libPlayFabMultiplayer.so`,
   tables — measure before/after with T0.
       **Done (MAN Two, 2026-12-11, libjnivm share)** — class lookup 41.3 → 28.1 ns and 1 → 0 allocations; the client symbol tables are MAN One’s.
 - [x] **T3.1c** — **Owner: MAN One (macOS) + MAN Two (Linux)** — Clang + ThinLTO across macOS and Linux builds (supersedes/extends T1.1c's LTO flag).
+      **Done (MAN Two, 2026-12-10, Linux part)** — ThinLTO + `-march=x86_64_v2`, 5% smaller binary, `-DMANKIND_LTO=OFF` escape hatch; the macOS half is MAN One’s.
 - **Acceptance:** identical behavior with sanitizers (ASan/UBSan build) on a smoke run; T0 shows
   reduced per-call allocation counts.
-      **Done (MAN Two, 2026-12-10, Linux part)** — ThinLTO + `-march=x86_64_v2`, 5% smaller binary, `-DMANKIND_LTO=OFF` escape hatch; the macOS half is MAN One’s.
 
 ### T3.2 Low-level shims in C23 / Zig (plan §3.2) — XL
 
@@ -766,9 +766,9 @@ game's own bundled libs (`libHttpClient.Android.so`, `libPlayFabMultiplayer.so`,
 - [x] **T3.2c (optional, decide after T3.2a)** — **Owner: MAN Two** — Evaluate Zig for `libc-shim`/`mcpelauncher-linker`
       to guarantee zero hidden allocations + unified cross-compilation. Go/no-go decision recorded
       in `plan.md` before any code is ported.
+      **Done (MAN Two, 2026-12-10)** — decision recorded in `plan.md` §3.2: no-go for a Zig rewrite, go for Zig as the C/C++ driver.
 - **Acceptance:** MC gameplay regression pass on macOS + Linux; `strace -c` shows the predicted
   syscall reduction.
-      **Done (MAN Two, 2026-12-10)** — decision recorded in `plan.md` §3.2: no-go for a Zig rewrite, go for Zig as the C/C++ driver.
 
 ### T3.3 Rust service layer `mcpelauncher-services` (plan §3.3) — XL
 
@@ -785,9 +785,9 @@ game's own bundled libs (`libHttpClient.Android.so`, `libPlayFabMultiplayer.so`,
   follow-up).
       **Done (MAN Two, 2026-12-12)** — parallel APK/XAPK extraction + mmap asset serving; 33 checks against a fixture written by python.
 - [x] **T3.3d** — **Owner: MAN Two** — Replace `simple-ipc`/`RpcCallbackServer` with a cross-platform async IPC channel.
+      **Done (MAN Two, 2026-12-12)** — the channel crate (9 Rust + 14 C++ checks); the caller migration is MAN One’s files.
 - **Acceptance:** Xbox login flow works end-to-end against the webview + daemon paths; no C++/Rust
   memory ownership across the FFI boundary without documented ownership rules.
-      **Done (MAN Two, 2026-12-12)** — the channel crate (9 Rust + 14 C++ checks); the caller migration is MAN One’s files.
 
 ---
 
